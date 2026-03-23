@@ -6,7 +6,7 @@ on:
 
 env:
   MIRROR_SSH_URL: ${{ secrets.MIRROR_SSH_URL }}
-  EXECUTABLES: "chocolatine"
+  EXECUTABLES: "mysh"
 
 jobs:
   check_compilation_and_coding_style:
@@ -35,8 +35,7 @@ jobs:
       - name: Display coding style errors
         run: |
           if [ -f coding-style-reports.log ]; then
-            while IFS= read -r line; do
-              IFS=':' read -r file line_nb severity message <<< "$line"
+            while IFS=: read -r file line_nb severity message; do
               echo "::error file=$file,line=$line_nb::$severity: $message"
             done < coding-style-reports.log
           fi
@@ -50,8 +49,9 @@ jobs:
       - name: Check executables
         run: |
           FAIL=0
-          IFS=',' read -ra EXES <<< "$EXECUTABLES"
-          for exe in "${EXES[@]}"; do
+          OLDIFS=$IFS
+          IFS=','
+          for exe in $EXECUTABLES; do
             if [ ! -f "$exe" ]; then
               echo "::error file=$exe::$exe missing"
               FAIL=1
@@ -60,6 +60,7 @@ jobs:
               FAIL=1
             fi
           done
+          IFS=$OLDIFS
           exit $FAIL
   run_tests:
     name: Run tests
