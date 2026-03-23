@@ -10,7 +10,7 @@ env:
 jobs:
     check_compilation_and_coding_style:
         container: epitechcontent/epitest-docker
-        if: ${{!contains(env.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/')}}
+        if: ${{ !contains(secrets.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/') }}
         runs-on: ubuntu-latest
         steps:
             - name: Check compilation
@@ -45,7 +45,7 @@ jobs:
                 exit $FAIL
     run_tests:
         container: epitechcontent/epitest-docker
-        if: ${{!contains(env.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/')}}
+        if: ${{ !contains(secrets.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/') }}
         runs-on: ubuntu-latest
         needs: check_compilation_and_coding_style
         steps:
@@ -57,7 +57,7 @@ jobs:
               timeout-minutes: 2
               run: make tests_run
     push_to_mirror:
-        if: ${{!contains(env.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/') && github.event_name == 'push'}}
+        if: ${{ !contains(secrets.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/') && github.event_name == 'push' }}
         runs-on: ubuntu-latest
         needs: [run_tests]
         steps:
