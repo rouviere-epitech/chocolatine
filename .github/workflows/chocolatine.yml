@@ -5,68 +5,100 @@ on:
   pull_request:
 
 env:
-    MIRROR_SSH_URL: ${{ secrets.MIRROR_SSH_URL }}
-    EXECUTABLES: "chocolatine"
+  MIRROR_SSH_URL: ${{ secrets.MIRROR_SSH_URL }}
+  EXECUTABLES: "chocolatine"
+
 jobs:
-    check_compilation_and_coding_style:
-        container: epitechcontent/epitest-docker
-        if: ${{ !contains(secrets.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/') }}
-        runs-on: ubuntu-latest
-        steps:
-            - name: Check compilation
-              uses: actions/checkout@v4
-              with:
-                fetch-depth: 1
-            - name: banana-check-repo
-              run: banana-check-repo
-            - name: check-make
-              timeout-minutes: 2
-              run: CC=epiclang make
-            - name: check-coding-style
-              run: |
-                while IFS= read -r line; do
-                    IFS=':' read -r fichier ligne severite message <<< "$line"
-                    echo "::error file=$fichier,line=$ligne::$severite: $message"
-                done < coding-style-reports.log
-            - name: check-coding-style-report
-              run: test ! -s coding-style-reports.log
-            - name: clean repo
-              run: make clean
-            - name: check-executables
-              run: |
-                FAIL=0
-                IFS=',' read -ra executables <<< "$EXECUTABLES"
-                for exe in "${executables[@]}"; do
-                    if [ ! -f "$exe" ] || [ ! -x "$exe" ]; then
-                        echo "::error file=$exe::$exe is missing or not executable"
-                        FAIL=1
-                    fi
-                done
-                exit $FAIL
-    run_tests:
-        container: epitechcontent/epitest-docker
-        if: ${{ !contains(secrets.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/') }}
-        runs-on: ubuntu-latest
-        needs: check_compilation_and_coding_style
-        steps:
-            - name: Check compilation
-              uses: actions/checkout@v4
-              with:
-                fetch-depth: 1
-            - name: run tests
-              timeout-minutes: 2
-              run: make tests_run
-    push_to_mirror:
-        if: ${{ !contains(secrets.MIRROR_SSH_URL, github.repository) && !startsWith(github.ref, 'refs/heads/no-ga/') && github.event_name == 'push' }}
-        runs-on: ubuntu-latest
-        needs: [run_tests]
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
-              with:
-                fetch-depth: 0
-            - name: Push to mirror
-              uses: pixta-dev/repository-mirroring-action@v1
-              with:
-                  ssh_private_key: ${{ secrets.GIT_SSH_PRIVATE_KEY }}
-                  target_repo_url: ${{ env.MIRROR_SSH_URL }}
+  check_compilation_and_coding_style:
+    name: Check compilation and coding style
+    runs-on: ubuntu-latest
+    container: epitechcontent/epitest-docker
+    if: ${{ !startsWith(github.ref, 'refs/heads/no-ga/') }}
+    steps:
+      - name: Skip if mirror repository
+        run: |
+          if echo "${{ secrets.MIRROR_SSH_URL }}" | grep -q "${{ github.repository }}"; then
+            echo "Mirror repository detected. Skipping job."
+            exit 0
+          fi
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run banana-check-repo
+        run: banana-check-repo
+      - name: Compile project
+        timeout-minutes: 2
+        run: make
+        env:
+          CC: epiclang
+      - name: Display coding style errors
+        run: |
+          if [ -f coding-style-reports.log ]; then
+            while IFS= read -r line; do
+              IFS=':' read -r file line_nb severity message <<< "$line"
+              echo "::error file=$file,line=$line_nb::$severity: $message"
+            done < coding-style-reports.log
+          fi
+      - name: Fail if coding style errors exist
+        run: |
+          if [ -s coding-style-reports.log ]; then
+            exit 1
+          fi
+      - name: Clean repository
+        run: make clean
+      - name: Check executables
+        run: |
+          FAIL=0
+          IFS=',' read -ra EXES <<< "$EXECUTABLES"
+          for exe in "${EXES[@]}"; do
+            if [ ! -f "$exe" ]; then
+              echo "::error file=$exe::$exe missing"
+              FAIL=1
+            elif [ ! -x "$exe" ]; then
+              echo "::error file=$exe::$exe not executable"
+              FAIL=1
+            fi
+          done
+          exit $FAIL
+  run_tests:
+    name: Run tests
+    runs-on: ubuntu-latest
+    container: epitechcontent/epitest-docker
+    needs: check_compilation_and_coding_style
+    if: ${{ !startsWith(github.ref, 'refs/heads/no-ga/') }}
+    steps:
+      - name: Skip if mirror repository
+        run: |
+          if echo "${{ secrets.MIRROR_SSH_URL }}" | grep -q "${{ github.repository }}"; then
+            echo "Mirror repository detected. Skipping job."
+            exit 0
+          fi
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run tests
+        timeout-minutes: 2
+        run: make tests_run
+  push_to_mirror:
+    name: Push to mirror repository
+    runs-on: ubuntu-latest
+    needs: run_tests
+    if: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/no-ga/') }}
+    steps:
+      - name: Skip if mirror repository
+        run: |
+          if echo "${{ secrets.MIRROR_SSH_URL }}" | grep -q "${{ github.repository }}"; then
+            echo "Mirror repository detected. Skipping job."
+            exit 0
+          fi
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Mirror repository
+        uses: pixta-dev/repository-mirroring-action@v1
+        with:
+          ssh_private_key: ${{ secrets.GIT_SSH_PRIVATE_KEY }}
+          target_repo_url: ${{ env.MIRROR_SSH_URL }}
